@@ -3,26 +3,43 @@ package com.fortexer.zup
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
+import android.graphics.Path
+import android.graphics.RadialGradient
+import android.graphics.Shader
+import kotlin.math.sqrt
 import kotlin.math.cos
 import kotlin.math.sin
 
 /** Ball skins and trail effects: data, prices and all drawing code. */
 object Cosmetics {
-    const val SKIN_COUNT = 8
-    const val TRAIL_COUNT = 6
+    const val SKIN_COUNT = 24
+    const val TRAIL_COUNT = 16
+    const val THEME_COUNT = 8
+    val themeNames get() = Fa.themeNames
+    val themePrices = intArrayOf(0, 200, 300, 400, 500, 650, 800, 1000)
+    /** top, bottom, upper glow, lower glow */
+    val themes = arrayOf(
+        intArrayOf(0x16043A, 0x03030C, 0xB14DFF, 0x00F0FF), intArrayOf(0x032B45, 0x01070F, 0x1E90FF, 0x00FFC8),
+        intArrayOf(0x3A0A1E, 0x0C0206, 0xFF2E63, 0xFF9E1B), intArrayOf(0x06301C, 0x010A06, 0x2BFF88, 0xC8FF3A),
+        intArrayOf(0x4A1C05, 0x0D0401, 0xFF7A1B, 0xFFD83D), intArrayOf(0x101A3D, 0x02030A, 0x9BD8FF, 0xFFFFFF),
+        intArrayOf(0x33063F, 0x08010D, 0xFF4DE1, 0x7A5CFF), intArrayOf(0x141414, 0x000000, 0xFFD83D, 0xB8B8B8))
 
-    val skinNames = Fa.skinNames
-    val skinPrices = intArrayOf(0, 120, 160, 220, 280, 350, 500, 650)
-    val trailNames = Fa.trailNames
-    val trailPrices = intArrayOf(0, 150, 220, 320, 450, 600)
+    val skinNames get() = Fa.skinNames
+    val skinPrices = intArrayOf(0, 120, 160, 220, 280, 350, 500, 650,
+        300, 340, 380, 420, 460, 500, 540, 580, 700, 760, 820, 880, 940, 1000, 1100, 1200)
+    val trailNames get() = Fa.trailNames
+    val trailPrices = intArrayOf(0, 150, 220, 320, 450, 600,
+        250, 300, 350, 400, 450, 500, 600, 700, 850, 1000)
 
     private val skinCore = intArrayOf(
         0xFF00F0FF.toInt(), 0xFFB14DFF.toInt(), 0xFF7CFF3A.toInt(), 0xFFFFD83D.toInt(),
-        0xFFFF2B4D.toInt(), 0xFFBDF4FF.toInt(), 0xFF3B1FA8.toInt(), 0xFF0B0B18.toInt()
+        0xFFFF2B4D.toInt(), 0xFFBDF4FF.toInt(), 0xFF3B1FA8.toInt(), 0xFF0B0B18.toInt(),
+        0xFFE8A33D.toInt(), 0xFF2E7BFF.toInt(), 0xFFF2F2F2.toInt(), 0xFFD7263D.toInt(), 0xFF222A55.toInt(), 0xFF7A1FA2.toInt(), 0xFFFF5FA2.toInt(), 0xFF8E1230.toInt(), 0xFFF4F4F4.toInt(), 0xFFC9F31D.toInt(), 0xFFEDEDED.toInt(), 0xFFFF6B1A.toInt(), 0xFF0F9D8A.toInt(), 0xFF3B3B46.toInt(), 0xFF5B2BD9.toInt(), 0xFFB8860B.toInt()
     )
     private val skinGlow = intArrayOf(
         0xFF00F0FF.toInt(), 0xFFB14DFF.toInt(), 0xFF7CFF3A.toInt(), 0xFFFF9E1B.toInt(),
-        0xFFFF2B4D.toInt(), 0xFF7FD8FF.toInt(), 0xFF8A4DFF.toInt(), 0xFF6A2BFF.toInt()
+        0xFFFF2B4D.toInt(), 0xFF7FD8FF.toInt(), 0xFF8A4DFF.toInt(), 0xFF6A2BFF.toInt(),
+        0xFFE8A33D.toInt(), 0xFF2E7BFF.toInt(), 0xFFF2F2F2.toInt(), 0xFFD7263D.toInt(), 0xFF222A55.toInt(), 0xFF7A1FA2.toInt(), 0xFFFF5FA2.toInt(), 0xFF8E1230.toInt(), 0xFFF4F4F4.toInt(), 0xFFC9F31D.toInt(), 0xFFEDEDED.toInt(), 0xFFFF6B1A.toInt(), 0xFF0F9D8A.toInt(), 0xFF3B3B46.toInt(), 0xFF5B2BD9.toInt(), 0xFFB8860B.toInt()
     )
 
     private val white = 0xFFFFFFFF.toInt()
@@ -41,6 +58,73 @@ object Cosmetics {
     private fun al(color: Int, a: Float): Int {
         val ia = (a.coerceIn(0f, 1f) * 255f).toInt()
         return (color and 0x00FFFFFF) or (ia shl 24)
+    }
+
+    private val shade = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        shader = RadialGradient(-35f, -40f, 160f, intArrayOf(0xB0FFFFFF.toInt(), 0x00FFFFFF, 0xB0000000.toInt()),
+            floatArrayOf(0f, 0.35f, 1f), Shader.TileMode.CLAMP)
+    }
+    private val shape = Path()
+
+    /** kind: 0 star, 1 heart, 2 square */
+    private fun icon(c: Canvas, kind: Int, x: Float, y: Float, r: Float, color: Int, rot: Float) {
+        shape.reset()
+        when (kind) {
+            0 -> for (i in 0 until 10) {
+                val a = i * 0.6283f - 1.5708f
+                val d = if (i % 2 == 0) 100f else 45f
+                if (i == 0) shape.moveTo(cos(a) * d, sin(a) * d) else shape.lineTo(cos(a) * d, sin(a) * d)
+            }
+            1 -> {
+                shape.moveTo(0f, 80f)
+                shape.cubicTo(-160f, -20f, -60f, -130f, 0f, -45f)
+                shape.cubicTo(60f, -130f, 160f, -20f, 0f, 80f)
+            }
+            else -> shape.addRect(-70f, -70f, 70f, 70f, Path.Direction.CW)
+        }
+        shape.close()
+        c.save()
+        c.translate(x, y)
+        c.rotate(rot)
+        c.scale(r / 100f, r / 100f)
+        fp.color = color
+        c.drawPath(shape, fp)
+        c.restore()
+    }
+
+    /** Patterns for skins 8..23 (8 patterns, two colourways each). */
+    private fun pattern(c: Canvas, p: Int, x: Float, y: Float, r: Float, t: Float) {
+        sp.strokeWidth = r * 0.18f
+        sp.color = al(white, 0.9f)
+        fp.color = al(0xFF0B0B18.toInt(), 0.9f)
+        when (p) {
+            0 -> { c.save(); c.rotate(-20f, x, y); c.drawOval(x - r * 1.6f, y - r * 0.4f, x + r * 1.6f, y + r * 0.4f, sp); c.restore() }
+            1 -> for (i in -1..1) {
+                val dx = r * 0.5f * i
+                val half = sqrt(r * r - dx * dx) * 0.9f
+                c.drawLine(x + dx, y - half, x + dx, y + half, sp)
+            }
+            2 -> icon(c, 0, x, y, r * 0.75f, al(0xFFFFE94D.toInt(), 1f), t * 60f)
+            3 -> icon(c, 1, x, y, r * (0.6f + 0.06f * sin(t * 6f)), al(white, 0.95f), 0f)
+            4 -> {
+                val look = sin(t * 1.7f) * r * 0.2f
+                fp.color = white; c.drawCircle(x, y, r * 0.6f, fp)
+                fp.color = 0xFF0B0B18.toInt(); c.drawCircle(x + look, y, r * 0.3f, fp)
+            }
+            5 -> {
+                c.drawArc(x - r, y - r, x + r, y + r, t * 90f, 180f, true, fp)
+                fp.color = white; c.drawCircle(x, y, r * 0.3f, fp)
+            }
+            6 -> for (i in 0 until 3) {
+                val a = t * 3f + i * 2.094f
+                fp.color = white
+                c.drawCircle(x + cos(a) * r * 1.5f, y + sin(a) * r * 1.5f, r * 0.18f, fp)
+            }
+            else -> for (i in 0 until 10) {
+                val a = i * 0.6283f + t
+                c.drawLine(x + cos(a) * r, y + sin(a) * r, x + cos(a) * r * 1.45f, y + sin(a) * r * 1.45f, sp)
+            }
+        }
     }
 
     fun glowColor(skin: Int): Int = skinGlow[if (skin in 0 until SKIN_COUNT) skin else 0]
@@ -104,7 +188,7 @@ object Cosmetics {
                     c.drawCircle(x + cos(a) * r * 0.55f, y + sin(a) * r * 0.55f, r * 0.2f, fp)
                 }
             }
-            else -> {
+            7 -> {
                 sp.strokeWidth = r * 0.28f
                 sp.color = al(violet, 0.95f)
                 c.drawCircle(x, y, r * 0.86f, sp)
@@ -112,6 +196,13 @@ object Cosmetics {
                 c.drawCircle(x - r * 0.2f, y - r * 0.2f, r * 0.2f, fp)
             }
         }
+        // 3D sphere lighting
+        c.save()
+        c.translate(x, y)
+        c.scale(r / 100f, r / 100f)
+        c.drawCircle(0f, 0f, 100f, shade)
+        c.restore()
+        if (s >= 8) pattern(c, (s - 8) % 8, x, y, r, t)
     }
 
     fun trailLife(style: Int): Float = when (style) {
@@ -120,7 +211,8 @@ object Cosmetics {
         2 -> 0.45f
         3 -> 0.30f
         4 -> 0.50f
-        else -> 0.40f
+        5 -> 0.40f
+        else -> 0.45f
     }
 
     fun drawTrail(
@@ -129,6 +221,28 @@ object Cosmetics {
     ) {
         val k = 1f - age / trailLife(style)
         if (k <= 0f) return
+        if (style >= 6) {
+            if (idx % 2 != 0 && style != 13) return
+            val wob = sin(idx * 2.3f + t * 6f) * r * 0.6f
+            val a = al(rainbow[(idx * 5) % rainbow.size], k)
+            when (style) {
+                6 -> icon(c, 0, x, y + wob, r * k, al(0xFFFFE94D.toInt(), k), idx * 20f)
+                7 -> { sp.strokeWidth = r * 0.15f; sp.color = al(0xFFBDF4FF.toInt(), k); c.drawCircle(x, y + wob, r * (1.2f - 0.7f * k), sp) }
+                8 -> icon(c, 1, x, y + wob, r * k, al(0xFFFF4D7A.toInt(), k), 0f)
+                9 -> icon(c, 2, x, y, r * 0.8f * k, al(cyan, k), idx * 15f + t * 90f)
+                10 -> { fp.color = al(white, k); c.drawCircle(x + wob, y + wob, r * 0.3f * k + r * 0.1f, fp) }
+                11 -> icon(c, 2, x + wob, y - wob, r * 0.45f, a, idx * 40f + t * 200f)
+                12 -> for (i in -1..1) { fp.color = al(0xFFFFB02E.toInt(), k); c.drawCircle(x, y + i * r * 1.6f * (1f - k), r * 0.25f * k, fp) }
+                13 -> if (hasPrev) for (i in -1..1 step 2) {
+                    sp.strokeWidth = r * 0.35f * k
+                    sp.color = al(if (i < 0) cyan else magenta, k)
+                    c.drawLine(px, py + i * r * 0.7f, x, y + i * r * 0.7f, sp)
+                }
+                14 -> icon(c, 0, x, y + wob, r * 0.9f * k, a, t * 120f)
+                else -> { sp.strokeWidth = r * 0.3f * k; sp.color = al(glowColor(skin), k); c.drawCircle(x, y, r * (0.4f + 1.2f * (1f - k)), sp) }
+            }
+            return
+        }
         when (style) {
             1 -> {
                 val col = if (k > 0.66f) 0xFFD6F6FF.toInt() else if (k > 0.33f) 0xFF00F0FF.toInt() else 0xFF2A5BFF.toInt()

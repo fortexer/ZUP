@@ -42,6 +42,8 @@ class GameView(context: Context) : View(context) {
         const val B_GUIDE = 10
         const val B_RECORDS = 11
         const val B_EXIT = 13
+        const val B_DAILY = 36
+        const val B_LANG = 37
         const val B_TAB_SKINS = 20
         const val B_TAB_TRAILS = 21
         const val B_SOUND = 30
@@ -55,6 +57,8 @@ class GameView(context: Context) : View(context) {
         const val B_ERASE = 41
         const val B_SKIN = 1000
         const val B_TRAIL = 2000
+        const val B_THEME = 3000
+        const val B_TAB_THEMES = 22
     }
 
     /** A falling barrier row made of 1-3 solid segments. */
@@ -78,9 +82,17 @@ class GameView(context: Context) : View(context) {
         var life: Float, val maxLife: Float, val color: Int, val size: Float
     )
 
-    private class Trail(val x: Float, val y: Float, var age: Float)
+    private class Trail(val x: Float, var y: Float, var age: Float)
     private class Ring(val x: Float, val y: Float, val color: Int) { var age = 0f }
     private class FloatText(val x: Float, val y: Float, val text: String) { var age = 0f }
+
+    private class Power(val x: Float, var y: Float, val kind: Int)
+    private val powers = ArrayList<Power>()
+    private var shieldOn = false
+    private var safeTime = 0f
+    private var magnetTime = 0f
+    private var slowTime = 0f
+    private val powerColors = intArrayOf(0xFF00F0FF.toInt(), 0xFFFF2E93.toInt(), 0xFF7CFF3A.toInt())
 
     // ---- palette ----
     private val cyan = 0xFF00F0FF.toInt()
@@ -238,22 +250,26 @@ class GameView(context: Context) : View(context) {
         ballY = h * 0.78f
         rowH = 6.5f * u
         crystalR = 2.8f * u
-        bgPaint.shader = LinearGradient(0f, 0f, 0f, h, bgTop, bgBottom, Shader.TileMode.CLAMP)
-        glowPaint.shader = RadialGradient(
-            w / 2f, h * 0.16f, w * 1.05f,
-            intArrayOf(0x66B14DFF, 0x228A2BFF, 0x00000000), floatArrayOf(0f, 0.5f, 1f), Shader.TileMode.CLAMP
-        )
-        glow2Paint.shader = RadialGradient(
-            w / 2f, h * 1.02f, w * 1.1f,
-            intArrayOf(0x4400F0FF, 0x1A00A0FF, 0x00000000), floatArrayOf(0f, 0.5f, 1f), Shader.TileMode.CLAMP
-        )
+        applyTheme()
         val n = 54
         starX = FloatArray(n) { Random.nextFloat() * w }
         starY = FloatArray(n) { Random.nextFloat() * h }
         starS = FloatArray(n) { (0.12f + Random.nextFloat() * 0.3f) * u }
         starV = FloatArray(n) { 1.5f + Random.nextFloat() * 5f }
         starP = FloatArray(n) { Random.nextFloat() * 6.2832f }
+        // a resize in the middle of a run must not leave rows at stale positions
         resetWorld()
+        if (screen == Screen.PLAYING) gotoScreen(Screen.PAUSED)
+    }
+
+    private fun applyTheme() {
+        val th = Cosmetics.themes[store.theme]
+        fun col(i: Int, alpha: Int) = (alpha shl 24) or th[i]
+        bgPaint.shader = LinearGradient(0f, 0f, 0f, h, col(0, 255), col(1, 255), Shader.TileMode.CLAMP)
+        glowPaint.shader = RadialGradient(w / 2f, h * 0.16f, w * 1.05f,
+            intArrayOf(col(2, 0x66), col(2, 0x22), col(2, 0)), floatArrayOf(0f, 0.5f, 1f), Shader.TileMode.CLAMP)
+        glow2Paint.shader = RadialGradient(w / 2f, h * 1.02f, w * 1.1f,
+            intArrayOf(col(3, 0x44), col(3, 0x1A), col(3, 0)), floatArrayOf(0f, 0.5f, 1f), Shader.TileMode.CLAMP)
     }
 
     fun onHostPause() {
@@ -291,7 +307,7 @@ class GameView(context: Context) : View(context) {
         screenTime = 0f
         pressedId = 0
         dragging = false
-        if (s == Screen.SHOP) scrollY = 0f
+        if (s == Screen.SHOP || s == Screen.GUIDE) scrollY = 0f
     }
 
     private fun resetWorld() {
@@ -301,6 +317,11 @@ class GameView(context: Context) : View(context) {
         trail.clear()
         rings.clear()
         texts.clear()
+        powers.clear()
+        shieldOn = false
+        safeTime = 0f
+        magnetTime = 0f
+        slowTime = 0f
         ballX = w / 2f
         dir = 1
         lastCenters[0] = w / 2f
@@ -421,13 +442,11 @@ class GameView(context: Context) : View(context) {
                 lastY = e.y
                 dragging = false
                 if (screen == Screen.PLAYING) {
-                    if (countdown <= 0f) {
-                        if (hitTest(e.x, e.y) == B_PAUSE) {
-                            audio.play("click")
-                            pauseGame()
-                        } else {
-                            flipBall()
-                        }
+                    if (hitTest(e.x, e.y) == B_PAUSE) {
+                        audio.play("click")
+                        pauseGame()
+                    } else if (countdown <= 0f) {
+                        flipBall()
                     }
                     pressedId = 0
                 } else {
@@ -438,7 +457,7 @@ class GameView(context: Context) : View(context) {
                 if (screen == Screen.PLAYING && countdown <= 0f) flipBall()
             }
             MotionEvent.ACTION_MOVE -> {
-                if (screen == Screen.SHOP) {
+                if (screen == Screen.SHOP || screen == Screen.GUIDE) {
                     if (!dragging && abs(e.y - downY) > 1.8f * u) {
                         dragging = true
                         pressedId = 0
@@ -467,6 +486,7 @@ class GameView(context: Context) : View(context) {
     private fun onButton(id: Int) {
         if (id < B_SKIN) audio.play("click")
         when {
+            id >= B_THEME -> themeAction(id - B_THEME)
             id >= B_TRAIL -> trailAction(id - B_TRAIL)
             id >= B_SKIN -> skinAction(id - B_SKIN)
             else -> when (id) {
@@ -479,6 +499,11 @@ class GameView(context: Context) : View(context) {
                 B_GUIDE -> gotoScreen(Screen.GUIDE)
                 B_RECORDS -> gotoScreen(Screen.RECORDS)
                 B_EXIT -> onExit?.invoke()
+                B_LANG -> store.setLanguage(!store.english)
+                B_DAILY -> {
+                    val n = store.claimDaily()
+                    if (n > 0) { audio.play("buy"); showToast(Fa.gift(n)) }
+                }
                 B_MYKET_COMMENT -> myketResult(Myket.openComment(context))
                 B_RESET_SET -> {
                     store.resetSettings()
@@ -492,6 +517,7 @@ class GameView(context: Context) : View(context) {
                 B_HOME -> goHome()
                 B_TAB_SKINS -> { shopTab = 0; scrollY = 0f }
                 B_TAB_TRAILS -> { shopTab = 1; scrollY = 0f }
+                B_TAB_THEMES -> { shopTab = 2; scrollY = 0f }
                 B_SOUND -> {
                     store.setSound(!store.sound)
                     audio.soundOn = store.sound
@@ -513,6 +539,7 @@ class GameView(context: Context) : View(context) {
                 B_CANCEL -> confirmReset = false
                 B_ERASE -> {
                     store.resetAll()
+                    applyTheme()
                     audio.soundOn = store.sound
                     audio.setMusic(store.music)
                     swAnim[0] = 1f
@@ -538,7 +565,7 @@ class GameView(context: Context) : View(context) {
             if (store.buySkin(i)) {
                 audio.play("buy")
                 buzz(25)
-                showToast("«${Cosmetics.skinNames[i]}» خریداری شد")
+                showToast(Fa.bought(Cosmetics.skinNames[i]))
             } else {
                 audio.play("error")
                 showToast(Fa.NOT_ENOUGH)
@@ -552,12 +579,29 @@ class GameView(context: Context) : View(context) {
         }
     }
 
+    private fun themeAction(i: Int) {
+        if (!store.ownsTheme(i)) {
+            if (!store.buyTheme(i)) {
+                audio.play("error")
+                showToast(Fa.NOT_ENOUGH)
+                return
+            }
+            audio.play("buy")
+            buzz(25)
+            showToast(Fa.bought(Cosmetics.themeNames[i]))
+        } else {
+            store.equipTheme(if (store.theme == i) 0 else i)
+            applyTheme()
+            audio.play("click")
+        }
+    }
+
     private fun trailAction(i: Int) {
         if (!store.ownsTrail(i)) {
             if (store.buyTrail(i)) {
                 audio.play("buy")
                 buzz(25)
-                showToast("«${Cosmetics.trailNames[i]}» خریداری شد")
+                showToast(Fa.bought(Cosmetics.trailNames[i]))
             } else {
                 audio.play("error")
                 showToast(Fa.NOT_ENOUGH)
@@ -612,7 +656,11 @@ class GameView(context: Context) : View(context) {
         flipPulse = max(0f, flipPulse - dt)
     }
 
-    private fun simulate(dt: Float) {
+    private fun simulate(realDt: Float) {
+        safeTime = max(0f, safeTime - realDt)
+        magnetTime = max(0f, magnetTime - realDt)
+        val dt = if (slowTime > 0f) realDt * 0.65f else realDt
+        slowTime = max(0f, slowTime - realDt)
         val playing = screen == Screen.PLAYING
         val f = if (playing) min(2.3f, 1f + score * 0.011f) else 0.8f
         val fall = 36f * u * f
@@ -641,7 +689,8 @@ class GameView(context: Context) : View(context) {
         for (r in rows) {
             r.y += fall * dt
             if (r.moving) {
-                val gx = (r.baseX + r.amp * sin(r.ph + clock * 1.6f)).coerceIn(0f, w - r.gapW)
+                r.ph += dt * 1.6f
+                val gx = (r.baseX + r.amp * sin(r.ph)).coerceIn(0f, w - r.gapW)
                 setSingle(r, gx, r.gapW)
             }
         }
@@ -650,7 +699,10 @@ class GameView(context: Context) : View(context) {
             c.phase += dt * 4f
         }
         trail.add(Trail(ballX, ballY, 0f))
-        for (t in trail) t.age += dt
+        for (t in trail) {
+            t.age += dt
+            t.y += fall * dt
+        }
         trail.removeAll { it.age > 0.5f }
         rows.removeAll { it.y > h + rowH }
         crystals.removeAll { it.y > h + crystalR * 3f }
@@ -666,7 +718,15 @@ class GameView(context: Context) : View(context) {
                     for (i in 0 until r.n) {
                         if (hit(r.segs[2 * i], r.y, r.segs[2 * i + 1], r.y + rowH)) crashed = true
                     }
-                    if (crashed) {
+                    if (crashed && shieldOn) {
+                        shieldOn = false
+                        safeTime = 1f
+                        shake = 0.25f
+                        burst(ballX, ballY, powerColors[0], 20, 1.2f)
+                        audio.play("error")
+                        buzz(40)
+                    }
+                    if (crashed && safeTime <= 0f) {
                         gameOver()
                         break
                     }
@@ -675,6 +735,30 @@ class GameView(context: Context) : View(context) {
         }
 
         if (screen == Screen.PLAYING) {
+            val pi = powers.iterator()
+            while (pi.hasNext()) {
+                val pw = pi.next()
+                pw.y += fall * dt
+                val dx = pw.x - ballX
+                val dy = pw.y - ballY
+                val reach = ballR + 4f * u
+                if (dx * dx + dy * dy < reach * reach) {
+                    when (pw.kind) { 0 -> shieldOn = true; 1 -> magnetTime = 7f; else -> slowTime = 5f }
+                    texts.add(FloatText(w / 2f, ballY - 12f * u, Fa.powerNames[pw.kind]))
+                    audio.play("buy")
+                    buzz(20)
+                    pi.remove()
+                } else if (pw.y > h + 8f * u) pi.remove()
+            }
+            if (magnetTime > 0f) for (cr in crystals) {
+                val dx = ballX - cr.x
+                val dy = ballY - cr.y
+                if (dx * dx + dy * dy < 900f * u * u) {
+                    val k = min(1f, 8f * realDt)
+                    cr.x += dx * k
+                    cr.y += dy * k
+                }
+            }
             val iter = crystals.iterator()
             val reach = ballR + crystalR + 0.8f * u
             while (iter.hasNext()) {
@@ -744,6 +828,10 @@ class GameView(context: Context) : View(context) {
             crystalX = center + (Random.nextFloat() - 0.5f) * gapW * 0.4f
         }
         rowCounter++
+        if (screen == Screen.PLAYING && score >= 10 && Random.nextFloat() < 0.08f) {
+            val px = 8f * u + Random.nextFloat() * (w - 16f * u)
+            powers.add(Power(px, -rowH - spacingDist * 0.5f, Random.nextInt(3)))
+        }
         rows.add(row)
 
         if (Random.nextFloat() < 0.55f) crystals.add(Crystal(crystalX, -rowH * 0.5f))
@@ -984,7 +1072,7 @@ class GameView(context: Context) : View(context) {
                 Icons.draw(c, icon, x + tw + gap + isz / 2f, cy, isz, col)
             }
         } else if (icon >= 0) {
-            if (icon == Icons.BACK) {
+            if (icon == Icons.BACK && !Fa.en) {
                 // RTL layout: the "back" arrow points to the right
                 c.save()
                 c.scale(-1f, 1f, cx, cy)
@@ -1059,8 +1147,16 @@ class GameView(context: Context) : View(context) {
             fill.color = withAlpha(if (i % 5 == 0) cyan else if (i % 7 == 0) pink else white, 0.16f + 0.5f * tw * (starS[i] / (0.42f * u)))
             c.drawCircle(starX[i], y, starS[i], fill)
         }
+        val shoot = (clock % 5f) / 0.7f
+        if (store.fxHigh && shoot < 1f) {
+            val sx = w * (1.1f - shoot)
+            val sy = h * (0.08f + 0.25f * shoot)
+            stroke.strokeWidth = 0.4f * u
+            stroke.color = withAlpha(white, 0.6f * (1f - shoot))
+            c.drawLine(sx, sy, sx + 12f * u, sy - 3f * u, stroke)
+        }
         stroke.strokeWidth = 0.25f * u
-        stroke.color = withAlpha(cyan, 0.07f)
+        stroke.color = withAlpha(Cosmetics.themes[store.theme][3], 0.08f)
         val step = 12f * u
         var x = 0f
         while (x <= w) {
@@ -1094,6 +1190,8 @@ class GameView(context: Context) : View(context) {
         }
         for (cr in crystals) drawCrystal(c, cr.x, cr.y, cr.phase, a, fx)
 
+        for (pw in powers) drawPower(c, pw.kind, pw.x, pw.y, 3.6f * u)
+
         for (rg in rings) {
             val k = rg.age / 0.45f
             stroke.strokeWidth = (0.2f + 0.6f * (1f - k)) * u
@@ -1123,6 +1221,11 @@ class GameView(context: Context) : View(context) {
             }
             val br = ballR * (1f + (flipPulse / 0.18f) * 0.25f)
             Cosmetics.drawBall(c, store.skin, ballX, ballY, br, clock, fx)
+            if (shieldOn || safeTime > 0f) {
+                stroke.strokeWidth = 0.6f * u
+                stroke.color = withAlpha(powerColors[0], 0.6f + 0.4f * sin(clock * 8f))
+                c.drawCircle(ballX, ballY, ballR * 1.8f, stroke)
+            }
         }
 
         for (t in texts) {
@@ -1143,8 +1246,19 @@ class GameView(context: Context) : View(context) {
             stroke.color = withAlpha(color, 0.20f * a)
             c.drawRoundRect(rect, rad, rad, stroke)
         }
-        fill.color = withAlpha(color, 0.25f * a)
+        // extruded side, solid body, lit upper face
+        rect.offset(0f, rowH * 0.32f)
+        fill.color = withAlpha(color, 0.45f * a)
         c.drawRoundRect(rect, rad, rad, fill)
+        fill.color = withAlpha(overlayColor, 0.55f * a)
+        c.drawRoundRect(rect, rad, rad, fill)
+        rect.set(l, t, r, b)
+        fill.color = withAlpha(color, 0.85f * a)
+        c.drawRoundRect(rect, rad, rad, fill)
+        rect.set(l, t + rowH * 0.5f, r, b)
+        fill.color = withAlpha(overlayColor, 0.3f * a)
+        c.drawRoundRect(rect, rad, rad, fill)
+        rect.set(l, t, r, b)
         stroke.strokeWidth = 0.55f * u
         stroke.color = withAlpha(color, 0.95f * a)
         c.drawRoundRect(rect, rad, rad, stroke)
@@ -1189,8 +1303,45 @@ class GameView(context: Context) : View(context) {
         }
     }
 
+    private fun drawPower(c: Canvas, kind: Int, x: Float, y: Float, r: Float) {
+        val col = powerColors[kind]
+        fill.color = withAlpha(col, 0.25f)
+        c.drawCircle(x, y, r * (1.35f + 0.15f * sin(clock * 6f)), fill)
+        fill.color = withAlpha(overlayColor, 0.9f)
+        c.drawCircle(x, y, r, fill)
+        stroke.strokeWidth = r * 0.18f
+        stroke.color = withAlpha(col, 1f)
+        c.drawCircle(x, y, r, stroke)
+        when (kind) {
+            0 -> { // shield
+                path.reset()
+                path.moveTo(x, y - r * 0.6f)
+                path.lineTo(x + r * 0.5f, y - r * 0.35f)
+                path.quadTo(x + r * 0.45f, y + r * 0.35f, x, y + r * 0.65f)
+                path.quadTo(x - r * 0.45f, y + r * 0.35f, x - r * 0.5f, y - r * 0.35f)
+                path.close()
+                c.drawPath(path, stroke)
+            }
+            1 -> { // magnet
+                c.drawArc(x - r * 0.45f, y - r * 0.4f, x + r * 0.45f, y + r * 0.5f, 0f, 180f, false, stroke)
+                c.drawLine(x - r * 0.45f, y + r * 0.05f, x - r * 0.45f, y - r * 0.5f, stroke)
+                c.drawLine(x + r * 0.45f, y + r * 0.05f, x + r * 0.45f, y - r * 0.5f, stroke)
+            }
+            else -> { // clock
+                c.drawLine(x, y, x, y - r * 0.6f, stroke)
+                c.drawLine(x, y, x + r * 0.45f, y, stroke)
+            }
+        }
+    }
+
     private fun drawHud(c: Canvas) {
         val top = topY()
+        val active = floatArrayOf(if (shieldOn) 1f else 0f, magnetTime, slowTime)
+        for (k in 0 until 3) if (active[k] > 0f) {
+            val px = w / 2f + (k - 1) * 10f * ui
+            drawPower(c, k, px, top + 31f * ui, 3f * ui)
+            if (k > 0) label(c, "${active[k].toInt() + 1}", px, top + 39f * ui, 3.2f * ui, withAlpha(white, 0.9f))
+        }
         label(c, "$score", w / 2f, top + 17.6f * ui, 15.6f * ui, withAlpha(violet, 0.30f))
         label(c, "$score", w / 2f, top + 17f * ui, 15f * ui, withAlpha(white, 1f))
         label(c, "${Fa.BEST} ${max(store.best, score)}", w / 2f, top + 24f * ui, 3.8f * ui, withAlpha(white, 0.55f))
@@ -1224,13 +1375,14 @@ class GameView(context: Context) : View(context) {
         val top = topY()
         ga = stag(0)
         drawCoinChip(c, w - 5f * ui, top, 9f * ui, store.coins, "")
+        uiButton(c, B_DAILY, 5f * ui, top, 38f * ui, top + 9f * ui, 0, Fa.DAILY, Icons.STAR, store.dailyReady())
         val ty = h * 0.20f + sin(clock * 2f) * 1.0f * ui + (1f - ga) * 6f * ui
         val hero = 30f * ui
-        label(c, "زوپ", w / 2f, ty + 1.2f * ui, hero * 1.04f, withAlpha(violet, 0.28f), maxW = 80f * ui)
-        label(c, "زوپ", w / 2f - 0.9f * ui, ty, hero, withAlpha(cyan, 0.85f), maxW = 80f * ui)
-        label(c, "زوپ", w / 2f + 0.9f * ui, ty, hero, withAlpha(magenta, 0.85f), maxW = 80f * ui)
-        label(c, "زوپ", w / 2f, ty, hero, withAlpha(white, 1f), maxW = 80f * ui)
-        label(c, "ZUP", w / 2f, ty + 12.5f * ui, 7f * ui, withAlpha(softViolet, 0.9f), spacing = 0.6f)
+        label(c, Fa.TITLE, w / 2f, ty + 1.2f * ui, hero * 1.04f, withAlpha(violet, 0.28f), maxW = 80f * ui)
+        label(c, Fa.TITLE, w / 2f - 0.9f * ui, ty, hero, withAlpha(cyan, 0.85f), maxW = 80f * ui)
+        label(c, Fa.TITLE, w / 2f + 0.9f * ui, ty, hero, withAlpha(magenta, 0.85f), maxW = 80f * ui)
+        label(c, Fa.TITLE, w / 2f, ty, hero, withAlpha(white, 1f), maxW = 80f * ui)
+        if (!Fa.en) label(c, "ZUP", w / 2f, ty + 12.5f * ui, 7f * ui, withAlpha(softViolet, 0.9f), spacing = 0.6f)
         stroke.strokeWidth = 0.6f * ui
         stroke.color = withAlpha(cyan, 0.7f)
         c.drawLine(w * 0.32f, ty + 19f * ui, w * 0.68f, ty + 19f * ui, stroke)
@@ -1322,7 +1474,7 @@ class GameView(context: Context) : View(context) {
         val c3 = cx - colW
         label(c, "${Fa.CRYSTALS}: $runCoins", c1, t + 76f * ui, 3.2f * ui, withAlpha(white, 0.55f), bold = false, maxW = colW - 1f * ui)
         label(c, "${Fa.BONUS}: $bonusCoins", cx, t + 76f * ui, 3.2f * ui, withAlpha(white, 0.55f), bold = false, maxW = colW - 1f * ui)
-        label(c, "${Fa.BEST}: $recordCoins", c3, t + 76f * ui, 3.2f * ui, withAlpha(white, 0.55f), bold = false, maxW = colW - 1f * ui)
+        label(c, "${Fa.RECORD_BONUS}: $recordCoins", c3, t + 76f * ui, 3.2f * ui, withAlpha(white, 0.55f), bold = false, maxW = colW - 1f * ui)
 
         uiButton(c, B_RETRY, l + 9f * ui, t + 80f * ui, l + cw - 9f * ui, t + 93f * ui, 0, Fa.RETRY, Icons.RESTART)
         uiButton(c, B_SHOP, l + cw / 2f + 1.5f * ui, t + 96f * ui, l + cw - 6f * ui, t + 107f * ui, 1, Fa.SHOP, Icons.SHOP)
@@ -1349,13 +1501,17 @@ class GameView(context: Context) : View(context) {
         ga = stag(1)
         val tabTop = top + bh + 4f * ui
         val tabH = 9f * ui
-        uiButton(c, B_TAB_SKINS, w / 2f + 1.5f * ui, tabTop, w - 5f * ui, tabTop + tabH, if (shopTab == 0) 0 else 1, Fa.SKINS, -1)
-        uiButton(c, B_TAB_TRAILS, 5f * ui, tabTop, w / 2f - 1.5f * ui, tabTop + tabH, if (shopTab == 1) 0 else 1, Fa.TRAILS, -1)
+        val tw = (w - 16f * ui) / 3f
+        val tabs = arrayOf(Fa.SKINS, Fa.TRAILS, Fa.THEMES)
+        for (k in 0 until 3) {
+            val tl = 5f * ui + (2 - k) * (tw + 3f * ui)
+            uiButton(c, B_TAB_SKINS + k, tl, tabTop, tl + tw, tabTop + tabH, if (shopTab == k) 0 else 1, tabs[k], -1)
+        }
 
         val listTop = tabTop + tabH + 4f * ui
         listTopPx = listTop
         val isSkins = shopTab == 0
-        val count = if (isSkins) Cosmetics.SKIN_COUNT else Cosmetics.TRAIL_COUNT
+        val count = when (shopTab) { 0 -> Cosmetics.SKIN_COUNT; 1 -> Cosmetics.TRAIL_COUNT; else -> Cosmetics.THEME_COUNT }
         val cardW = (w - 14f * ui) / 2f
         val cardH = 56f * ui
         val gap = 4f * ui
@@ -1381,10 +1537,10 @@ class GameView(context: Context) : View(context) {
     }
 
     private fun drawShopCard(c: Canvas, i: Int, isSkins: Boolean, l: Float, t: Float, r: Float, b: Float) {
-        val owned = if (isSkins) store.ownsSkin(i) else store.ownsTrail(i)
-        val equipped = if (isSkins) store.skin == i else store.trail == i
-        val price = if (isSkins) Cosmetics.skinPrices[i] else Cosmetics.trailPrices[i]
-        val name = if (isSkins) Cosmetics.skinNames[i] else Cosmetics.trailNames[i]
+        val owned = if (shopTab == 2) store.ownsTheme(i) else if (isSkins) store.ownsSkin(i) else store.ownsTrail(i)
+        val equipped = if (shopTab == 2) store.theme == i else if (isSkins) store.skin == i else store.trail == i
+        val price = if (shopTab == 2) Cosmetics.themePrices[i] else if (isSkins) Cosmetics.skinPrices[i] else Cosmetics.trailPrices[i]
+        val name = if (shopTab == 2) Cosmetics.themeNames[i] else if (isSkins) Cosmetics.skinNames[i] else Cosmetics.trailNames[i]
         val cx = (l + r) / 2f
 
         drawCard(c, l, t, r, b, if (equipped) cyan else violet, if (equipped) 0.9f else 0.3f)
@@ -1399,7 +1555,16 @@ class GameView(context: Context) : View(context) {
         c.save()
         c.clipRect(pl, max(pt, listTopPx), pr, pb)
         val skinP = if (isSkins) i else store.skin
-        val trailP = if (isSkins) store.trail else i
+        val trailP = if (shopTab == 1) i else store.trail
+        if (shopTab == 2) {
+            val th = Cosmetics.themes[i]
+            fill.color = withAlpha(th[0], 1f)
+            c.drawRect(pl, pt, pr, pb, fill)
+            fill.color = withAlpha(th[2], 0.3f)
+            c.drawCircle(cx, pt, (pr - pl) * 0.35f, fill)
+            fill.color = withAlpha(th[3], 0.3f)
+            c.drawCircle(cx, pb, (pr - pl) * 0.4f, fill)
+        }
         Cosmetics.drawPreview(c, skinP, trailP, cx, (pt + pb) / 2f, (pr - pl) / 2f - 8f * ui, 3.6f * ui, clock, store.fxHigh)
         c.restore()
         if (!owned) {
@@ -1410,7 +1575,7 @@ class GameView(context: Context) : View(context) {
 
         val bt = t + 42f * ui
         val bb = t + 53f * ui
-        val id = (if (isSkins) B_SKIN else B_TRAIL) + i
+        val id = (when (shopTab) { 0 -> B_SKIN; 1 -> B_TRAIL; else -> B_THEME }) + i
         if (!owned) {
             uiButton(c, id, l + 3f * ui, bt, r - 3f * ui, bb, if (store.coins >= price) 0 else 1, "$price", Icons.COIN)
         } else if (equipped) {
@@ -1503,6 +1668,9 @@ class GameView(context: Context) : View(context) {
         y += step
 
         settingRow(c, 6, y, B_MYKET_COMMENT, Icons.STAR, Fa.MYKET_COMMENT, true)
+        y += step
+        settingRow(c, 7, y, B_LANG, Icons.SETTINGS, Fa.LANGUAGE, true)
+        rowValue(c, y, Fa.LANGUAGE_NAME, withAlpha(cyan, 1f))
         ga = 1f
 
         if (modal) {
@@ -1538,7 +1706,10 @@ class GameView(context: Context) : View(context) {
     private fun drawGuide(c: Canvas) {
         drawHeader(c, Fa.GUIDE, w - 36f * ui)
         val top = topY()
-        var y = top + 10f * ui + 5f * ui
+        val listTop = top + 10f * ui + 5f * ui
+        var y = listTop - scrollY
+        c.save()
+        c.clipRect(0f, listTop - 1f * ui, w, h)
         val l = 5f * ui
         val r = w - 5f * ui
         val bodySize = 3.7f * ui
@@ -1549,12 +1720,14 @@ class GameView(context: Context) : View(context) {
             val ch = 3f * ui + 5f * ui + lines.size * 4.8f * ui + 2f * ui
             val yy = y + (1f - ga) * 4f * ui
             drawCard(c, l, yy, r, yy + ch, violet, 0.3f)
-            label(c, Fa.guideTitles[i], r - 5f * ui, yy + 3f * ui + 3.6f * ui, 4.4f * ui, withAlpha(cyan, 1f), align = Paint.Align.RIGHT, maxW = textW)
+            label(c, Fa.guideTitles[i], if (Fa.en) l + 5f * ui else r - 5f * ui, yy + 3f * ui + 3.6f * ui, 4.4f * ui, withAlpha(cyan, 1f), align = if (Fa.en) Paint.Align.LEFT else Paint.Align.RIGHT, maxW = textW)
             for ((k, ln) in lines.withIndex()) {
-                label(c, ln, r - 5f * ui, yy + 3f * ui + 5f * ui + (k + 1) * 4.8f * ui - 1f * ui, bodySize, withAlpha(white, 0.85f), bold = false, align = Paint.Align.RIGHT)
+                label(c, ln, if (Fa.en) l + 5f * ui else r - 5f * ui, yy + 3f * ui + 5f * ui + (k + 1) * 4.8f * ui - 1f * ui, bodySize, withAlpha(white, 0.85f), bold = false, align = if (Fa.en) Paint.Align.LEFT else Paint.Align.RIGHT)
             }
             y += ch + 2.5f * ui
         }
+        maxScroll = max(0f, y + scrollY - h + 4f * ui)
+        c.restore()
         ga = 1f
     }
 
@@ -1568,8 +1741,9 @@ class GameView(context: Context) : View(context) {
             Triple(Icons.COIN, Fa.COINS, "${store.coins}"),
             Triple(Icons.PLAY, Fa.GAMES_PLAYED, "${store.gamesPlayed}"),
             Triple(Icons.ZAP, Fa.TOTAL_CRYSTALS, "${store.totalCrystals}"),
-            Triple(Icons.SHOP, Fa.SKINS_OWNED, "${store.ownedSkinCount()} از ${Cosmetics.SKIN_COUNT}"),
-            Triple(Icons.SHOP, Fa.TRAILS_OWNED, "${store.ownedTrailCount()} از ${Cosmetics.TRAIL_COUNT}")
+            Triple(Icons.SHOP, Fa.SKINS_OWNED, Fa.of(store.ownedSkinCount(), Cosmetics.SKIN_COUNT)),
+            Triple(Icons.SHOP, Fa.THEMES_OWNED, Fa.of(store.ownedThemeCount(), Cosmetics.THEME_COUNT)),
+            Triple(Icons.SHOP, Fa.TRAILS_OWNED, Fa.of(store.ownedTrailCount(), Cosmetics.TRAIL_COUNT))
         )
         for ((i, it) in items.withIndex()) {
             settingRow(c, i, y, 0, it.first, it.second, false)

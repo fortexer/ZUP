@@ -31,6 +31,32 @@ class Store(context: Context) {
     var totalCrystals = 0
         private set
 
+    var theme = 0
+        private set
+    var english = false
+        private set
+
+    fun setLanguage(v: Boolean) { english = v; Fa.en = v; p.edit().putBoolean("english", v).apply() }
+
+    private fun today(): Long {
+        val now = System.currentTimeMillis()
+        return (now + java.util.TimeZone.getDefault().getOffset(now)) / 86_400_000L
+    }
+
+    fun dailyReady() = today() > p.getLong("dailyDay", 0L)
+
+    /** Returns the coins granted; consecutive days pay more (50..200). */
+    fun claimDaily(): Int {
+        if (!dailyReady()) return 0
+        val day = today()
+        val streak = if (day - p.getLong("dailyDay", 0L) == 1L) p.getInt("streak", 0) + 1 else 1
+        val reward = min(200, 25 + 25 * min(streak, 7))
+        p.edit().putLong("dailyDay", day).putInt("streak", streak).apply()
+        addCoins(reward)
+        return reward
+    }
+
+    private val ownedThemes = HashSet<Int>()
     private val ownedSkins = HashSet<Int>()
     private val ownedTrails = HashSet<Int>()
 
@@ -59,6 +85,11 @@ class Store(context: Context) {
         if (skin < 0 || skin >= Cosmetics.SKIN_COUNT || !ownedSkins.contains(skin)) skin = 0
         trail = p.getInt("trail", 0)
         if (trail < 0 || trail >= Cosmetics.TRAIL_COUNT || !ownedTrails.contains(trail)) trail = 0
+        parse(p.getString("ownedThemes", null), ownedThemes)
+        theme = p.getInt("theme", 0)
+        if (theme !in 0 until Cosmetics.THEME_COUNT || theme !in ownedThemes) theme = 0
+        english = p.getBoolean("english", false)
+        Fa.en = english
         sound = p.getBoolean("sound", true)
         music = p.getBoolean("music", true)
         vibration = p.getBoolean("vibration", true)
@@ -132,13 +163,36 @@ class Store(context: Context) {
         p.edit().putInt("trail", i).apply()
     }
 
+    fun ownsTheme(i: Int) = i in ownedThemes
+    fun ownedThemeCount() = ownedThemes.size
+
+    fun buyTheme(i: Int): Boolean {
+        if (i !in 0 until Cosmetics.THEME_COUNT) return false
+        if (i in ownedThemes) return true
+        val price = Cosmetics.themePrices[i]
+        if (coins < price) return false
+        coins -= price
+        ownedThemes.add(i)
+        p.edit().putInt("coins", coins).putString("ownedThemes", join(ownedThemes)).apply()
+        return true
+    }
+
+    fun equipTheme(i: Int) {
+        if (i !in ownedThemes) return
+        theme = i
+        p.edit().putInt("theme", i).apply()
+    }
+
     fun setSound(v: Boolean) { sound = v; p.edit().putBoolean("sound", v).apply() }
     fun setMusic(v: Boolean) { music = v; p.edit().putBoolean("music", v).apply() }
     fun setVibration(v: Boolean) { vibration = v; p.edit().putBoolean("vibration", v).apply() }
     fun setFx(v: Boolean) { fxHigh = v; p.edit().putBoolean("fxHigh", v).apply() }
 
     fun resetAll() {
-        p.edit().clear().apply()
+        // keep the language and today's gift so erasing cannot be used to claim it twice
+        val lang = english
+        val day = p.getLong("dailyDay", 0L)
+        p.edit().clear().putBoolean("english", lang).putLong("dailyDay", day).apply()
         load()
     }
 }
