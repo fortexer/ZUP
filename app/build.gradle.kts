@@ -20,8 +20,8 @@ android {
         applicationId = "com.fortexer.zup"
         minSdk = 24
         targetSdk = 34
-        versionCode = 4
-        versionName = "2.2"
+        versionCode = 10
+        versionName = "3.0"
     }
 
     signingConfigs {

@@ -98,12 +98,13 @@ object Fa {
     val MYKET_MISSING get() = t("برنامه مایکت روی این دستگاه نصب نیست", "Myket is not installed")
     val MYKET_FAILED get() = t("باز کردن مایکت ممکن نشد", "Could not open Myket")
 
-    val skinNames get() = if (en) arrayOf("Neon Blue", "Violet Core", "Toxic Green", "Solar Gold", "Crimson", "Ice", "Galaxy", "Shadow", "Saturn", "Uranus", "Striped", "Candy", "Night Star", "Violet Star", "Pink Heart", "Ruby Heart", "White Eye", "Monster Eye", "Half Moon", "Fire Half", "Atom", "Black Hole", "Urchin", "Gold Crown") else arrayOf("آبی نئونی", "هسته بنفش", "سبز سمی", "طلایی خورشیدی", "سرخ", "یخی", "کهکشان", "سایه",
+    val skinNames get() = if (en) arrayOf("Neon Blue", "Violet Core", "Toxic Green", "Solar Gold", "Crimson", "Ice", "Galaxy", "Shadow", "Saturn", "Uranus", "Striped", "Candy", "Night Star", "Violet Star", "Pink Heart", "Ruby Heart", "White Eye", "Monster Eye", "Half Moon", "Fire Half", "Atom", "Black Hole", "Urchin", "Gold Crown", "Bullseye", "Lagoon Target", "Blue Vortex", "Amber Vortex", "Red Bolt", "Forest Bolt", "Purple Orbit", "Aqua Orbit", "Sun Core", "Steel Core", "Pearl Gyro", "Midnight Gyro") else arrayOf("آبی نئونی", "هسته بنفش", "سبز سمی", "طلایی خورشیدی", "سرخ", "یخی", "کهکشان", "سایه",
         "زحل", "اورانوس", "توپ راه‌راه", "آبنبات", "ستاره شب", "ستاره بنفش", "قلب صورتی", "قلب یاقوتی",
-        "چشم سفید", "چشم هیولا", "نیمه‌ماه", "نیمه آتشین", "اتم", "سیاهچاله", "خارپشت", "تاج طلایی")
-    val trailNames get() = if (en) arrayOf("Classic", "Blue Flame", "Violet", "Electric", "Rainbow", "Plasma", "Starfall", "Bubbles", "Hearts", "Pixels", "Snow", "Confetti", "Sparks", "Twin Laser", "Color Stars", "Sound Wave") else arrayOf("کلاسیک", "شعله آبی", "رد بنفش", "برقی", "رنگین‌کمان", "پلاسما",
-        "ستاره‌باران", "حباب", "قلب‌ها", "پیکسل", "برف", "کاغذرنگی", "جرقه", "دوخط لیزری", "ستاره رنگی", "موج صوتی")
-    val themeNames get() = if (en) arrayOf("Neon Night", "Deep Ocean", "Volcano", "Toxic Jungle", "Desert Dusk", "Arctic", "Pink Dream", "Golden Night") else arrayOf("شب نئونی", "اعماق اقیانوس", "سرخ آتشفشان", "جنگل سمی", "غروب کویر", "قطب یخی", "رؤیای صورتی", "شب طلایی")
+        "چشم سفید", "چشم هیولا", "نیمه‌ماه", "نیمه آتشین", "اتم", "سیاهچاله", "خارپشت", "تاج طلایی", "هدف سرخ", "هدف مرداب", "گرداب آبی", "گرداب کهربایی", "آذرخش سرخ", "آذرخش جنگل", "مدار بنفش", "مدار فیروزه‌ای", "هسته خورشید", "هسته فولادی", "ژیروسکوپ مروارید", "ژیروسکوپ نیمه‌شب")
+    val trailNames get() = if (en) arrayOf("Classic", "Blue Flame", "Violet", "Electric", "Rainbow", "Plasma", "Starfall", "Bubbles", "Hearts", "Pixels", "Snow", "Confetti", "Sparks", "Twin Laser", "Color Stars", "Sound Wave", "Double Helix", "Spinning Stars", "Triple Beam", "Ripples", "Fire", "Love Wave", "Comet", "Gold Dust") else arrayOf("کلاسیک", "شعله آبی", "رد بنفش", "برقی", "رنگین‌کمان", "پلاسما",
+        "ستاره‌باران", "حباب", "قلب‌ها", "پیکسل", "برف", "کاغذرنگی", "جرقه", "دوخط لیزری", "ستاره رنگی", "موج صوتی", "مارپیچ دوگانه", "ستاره چرخان", "سه پرتو", "موجک", "آتش", "موج عشق", "دنباله‌دار", "غبار طلا")
+    val themeNames get() = if (en) arrayOf("Neon Night", "Deep Ocean", "Volcano", "Toxic Jungle", "Desert Dusk", "Arctic", "Pink Dream", "Golden Night", "Sakura", "Cyber Lagoon", "Aurora", "Red Planet", "Summer Sea", "Synthwave") else arrayOf("شب نئونی", "اعماق اقیانوس", "سرخ آتشفشان", "جنگل سمی", "غروب کویر", "قطب یخی", "رؤیای صورتی", "شب طلایی", "شکوفه گیلاس", "مرداب سایبری", "شفق قطبی", "سیاره سرخ", "دریای تابستان", "سینث‌ویو")
+    val tiers get() = if (en) arrayOf("Common", "Rare", "Epic", "Legendary") else arrayOf("معمولی", "کمیاب", "حماسی", "افسانه‌ای")
     val THEMES get() = t("محیط", "Worlds")
     val THEMES_OWNED get() = t("محیط‌های خریداری‌شده", "Worlds owned")
 

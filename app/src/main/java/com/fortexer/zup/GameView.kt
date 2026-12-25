@@ -82,7 +82,8 @@ class GameView(context: Context) : View(context) {
         var life: Float, val maxLife: Float, val color: Int, val size: Float
     )
 
-    private class Trail(val x: Float, var y: Float, var age: Float)
+    private class Trail(val x: Float, var y: Float, var age: Float, val id: Int)
+    private var trailSerial = 0
     private class Ring(val x: Float, val y: Float, val color: Int) { var age = 0f }
     private class FloatText(val x: Float, val y: Float, val text: String) { var age = 0f }
 
@@ -258,7 +259,7 @@ class GameView(context: Context) : View(context) {
         starV = FloatArray(n) { 1.5f + Random.nextFloat() * 5f }
         starP = FloatArray(n) { Random.nextFloat() * 6.2832f }
         // a resize in the middle of a run must not leave rows at stale positions
-        resetWorld()
+        if (ow == 0 || nw != ow) resetWorld()
         if (screen == Screen.PLAYING) gotoScreen(Screen.PAUSED)
     }
 
@@ -332,6 +333,7 @@ class GameView(context: Context) : View(context) {
     }
 
     private fun startGame() {
+        abandonRun()
         resetWorld()
         score = 0
         crystalCount = 0
@@ -347,7 +349,15 @@ class GameView(context: Context) : View(context) {
         audio.play("start")
     }
 
+    private fun abandonRun() {
+        if (screen != Screen.PAUSED) return
+        if (score > store.best) store.setBest(score)
+        store.recordRun(crystalCount)
+        store.addCoins(score / 20)
+    }
+
     private fun goHome() {
+        abandonRun()
         score = 0
         crystalCount = 0
         runCoins = 0
@@ -698,7 +708,7 @@ class GameView(context: Context) : View(context) {
             c.y += fall * dt
             c.phase += dt * 4f
         }
-        trail.add(Trail(ballX, ballY, 0f))
+        trail.add(Trail(ballX, ballY, 0f, trailSerial++))
         for (t in trail) {
             t.age += dt
             t.y += fall * dt
@@ -1213,7 +1223,7 @@ class GameView(context: Context) : View(context) {
             for (i in trail.indices) {
                 val t = trail[i]
                 if (t.age < life) {
-                    Cosmetics.drawTrail(c, tr, store.skin, t.x, t.y, prevX, prevY, has, t.age, i, ballR, clock, fx)
+                    Cosmetics.drawTrail(c, tr, store.skin, t.x, t.y, prevX, prevY, has, t.age, t.id, ballR, clock, fx)
                 }
                 prevX = t.x
                 prevY = t.y
@@ -1383,10 +1393,7 @@ class GameView(context: Context) : View(context) {
         label(c, Fa.TITLE, w / 2f + 0.9f * ui, ty, hero, withAlpha(magenta, 0.85f), maxW = 80f * ui)
         label(c, Fa.TITLE, w / 2f, ty, hero, withAlpha(white, 1f), maxW = 80f * ui)
         if (!Fa.en) label(c, "ZUP", w / 2f, ty + 12.5f * ui, 7f * ui, withAlpha(softViolet, 0.9f), spacing = 0.6f)
-        stroke.strokeWidth = 0.6f * ui
-        stroke.color = withAlpha(cyan, 0.7f)
-        c.drawLine(w * 0.32f, ty + 19f * ui, w * 0.68f, ty + 19f * ui, stroke)
-
+        Cosmetics.drawPreview(c, store.skin, store.trail, w / 2f, ty + 19f * ui, 22f * ui, 2.6f * ui, clock, store.fxHigh)
         ga = stag(1)
         val tagLines = wrapLines(Fa.TAGLINE, 3.8f * ui, 84f * ui)
         for ((i, ln) in tagLines.withIndex()) {
@@ -1508,7 +1515,17 @@ class GameView(context: Context) : View(context) {
             uiButton(c, B_TAB_SKINS + k, tl, tabTop, tl + tw, tabTop + tabH, if (shopTab == k) 0 else 1, tabs[k], -1)
         }
 
-        val listTop = tabTop + tabH + 4f * ui
+        val have = when (shopTab) { 0 -> store.ownedSkinCount(); 1 -> store.ownedTrailCount(); else -> store.ownedThemeCount() }
+        val all = when (shopTab) { 0 -> Cosmetics.SKIN_COUNT; 1 -> Cosmetics.TRAIL_COUNT; else -> Cosmetics.THEME_COUNT }
+        val barY = tabTop + tabH + 2f * ui
+        rect.set(5f * ui, barY, w - 5f * ui, barY + 1.2f * ui)
+        fill.color = withAlpha(white, 0.1f)
+        c.drawRoundRect(rect, ui, ui, fill)
+        rect.left = rect.right - rect.width() * have / all
+        fill.color = withAlpha(cyan, 0.9f)
+        c.drawRoundRect(rect, ui, ui, fill)
+        label(c, Fa.of(have, all), w / 2f, barY + 5f * ui, 3f * ui, withAlpha(white, 0.7f))
+        val listTop = tabTop + tabH + 9f * ui
         listTopPx = listTop
         val isSkins = shopTab == 0
         val count = when (shopTab) { 0 -> Cosmetics.SKIN_COUNT; 1 -> Cosmetics.TRAIL_COUNT; else -> Cosmetics.THEME_COUNT }
@@ -1543,7 +1560,9 @@ class GameView(context: Context) : View(context) {
         val name = if (shopTab == 2) Cosmetics.themeNames[i] else if (isSkins) Cosmetics.skinNames[i] else Cosmetics.trailNames[i]
         val cx = (l + r) / 2f
 
-        drawCard(c, l, t, r, b, if (equipped) cyan else violet, if (equipped) 0.9f else 0.3f)
+        val tier = if (price >= 1000) 3 else if (price >= 600) 2 else if (price >= 300) 1 else 0
+        val tierColor = intArrayOf(softViolet, blue, magenta, gold)[tier]
+        drawCard(c, l, t, r, b, if (equipped) cyan else tierColor, if (equipped) 0.95f else 0.55f)
 
         val pl = l + 3f * ui
         val pr = r - 3f * ui
@@ -1567,6 +1586,7 @@ class GameView(context: Context) : View(context) {
         }
         Cosmetics.drawPreview(c, skinP, trailP, cx, (pt + pb) / 2f, (pr - pl) / 2f - 8f * ui, 3.6f * ui, clock, store.fxHigh)
         c.restore()
+        label(c, Fa.tiers[tier], pl + 2f * ui, pb - 2f * ui, 2.8f * ui, withAlpha(tierColor, 1f), align = Paint.Align.LEFT)
         if (!owned) {
             Icons.draw(c, Icons.LOCK, pr - 4f * ui, pt + 4f * ui, 4.6f * ui, withAlpha(white, 0.75f))
         }
