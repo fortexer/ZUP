@@ -133,10 +133,22 @@ object Icons {
                 line(c, 9f, 18f, 15f, 18f)
             }
             COIN -> {
-                if (filled) c.drawCircle(px(12f), py(12f), 9f * k, fillP)
-                paint.color = if (filled) 0xAA6B4B00.toInt() else color
-                circle(c, 12f, 12f, if (filled) 5f else 9f)
-                if (!filled) circle(c, 12f, 12f, 4.5f)
+                val a = color and 0xFF000000.toInt()
+                fun disc(rgb: Int, r: Float, dy: Float = 0f) {
+                    fillP.color = a or rgb
+                    c.drawCircle(px(12f), py(12f + dy), r * k, fillP)
+                }
+                disc(0x8A4B00, 11f, 0.8f)
+                disc(0xFFC21A, 11f)
+                disc(0xFFF08A, 9.2f)
+                disc(0xE89B00, 7.8f)
+                disc(0xFFCF33, 7f, 0.4f)
+                paint.color = a or 0x8A4B00
+                paint.strokeWidth = 2.4f * k
+                poly(c, false, 9f, 9f, 15f, 9f, 9f, 15.4f, 15f, 15.4f)
+                paint.color = a or 0xFFFFFF
+                paint.strokeWidth = 1.2f * k
+                arc(c, 2.6f, 2.6f, 21.4f, 21.4f, 200f, 60f)
             }
             VOLUME_ON, VOLUME_OFF -> {
                 poly(c, true, 3f, 9f, 7f, 9f, 12f, 4f, 12f, 20f, 7f, 15f, 3f, 15f)

@@ -104,15 +104,17 @@ object Fa {
     val trailNames get() = if (en) arrayOf("Classic", "Blue Flame", "Violet", "Electric", "Rainbow", "Plasma", "Starfall", "Bubbles", "Hearts", "Pixels", "Snow", "Confetti", "Sparks", "Twin Laser", "Color Stars", "Sound Wave", "Double Helix", "Spinning Stars", "Triple Beam", "Ripples", "Fire", "Love Wave", "Comet", "Gold Dust") else arrayOf("کلاسیک", "شعله آبی", "رد بنفش", "برقی", "رنگین‌کمان", "پلاسما",
         "ستاره‌باران", "حباب", "قلب‌ها", "پیکسل", "برف", "کاغذرنگی", "جرقه", "دوخط لیزری", "ستاره رنگی", "موج صوتی", "مارپیچ دوگانه", "ستاره چرخان", "سه پرتو", "موجک", "آتش", "موج عشق", "دنباله‌دار", "غبار طلا")
     val themeNames get() = if (en) arrayOf("Neon Night", "Deep Ocean", "Volcano", "Toxic Jungle", "Desert Dusk", "Arctic", "Pink Dream", "Golden Night", "Sakura", "Cyber Lagoon", "Aurora", "Red Planet", "Summer Sea", "Synthwave") else arrayOf("شب نئونی", "اعماق اقیانوس", "سرخ آتشفشان", "جنگل سمی", "غروب کویر", "قطب یخی", "رؤیای صورتی", "شب طلایی", "شکوفه گیلاس", "مرداب سایبری", "شفق قطبی", "سیاره سرخ", "دریای تابستان", "سینث‌ویو")
+    fun level(n: Int) = t("مرحله $n", "Level $n")
+    fun combo(n: Int) = t("کمبو ×$n", "Combo ×$n")
     val tiers get() = if (en) arrayOf("Common", "Rare", "Epic", "Legendary") else arrayOf("معمولی", "کمیاب", "حماسی", "افسانه‌ای")
     val THEMES get() = t("محیط", "Worlds")
     val THEMES_OWNED get() = t("محیط‌های خریداری‌شده", "Worlds owned")
 
     val guideTitles get() = if (en) arrayOf("Moving", "Barriers and speed", "Crystals", "Coins and shop", "Pause", "Power-ups") else arrayOf("حرکت توپ", "موانع و سرعت", "کریستال‌ها", "سکه و فروشگاه", "توقف بازی", "قدرت‌ها")
-    val guideBodies get() = if (en) arrayOf("The ball moves left and right by itself. Tap to reverse it.", "Slip through the gaps. Hitting a barrier ends the run. Speed rises with your score.", "Each crystal gives 5 points and 3 coins.", "Every 20 points earns a bonus coin. Spend coins on balls, trails and worlds.", "The top-left button pauses. A short countdown follows when you resume.", "Shield saves you from one hit. Magnet pulls crystals. Clock slows time.") else arrayOf(
+    val guideBodies get() = if (en) arrayOf("The ball moves left and right by itself. Tap to reverse it.", "Slip through the gaps. Hitting a barrier ends the run. Speed rises with your score.", "Each crystal gives 5 points and 3 coins. Chain them quickly for up to 4x points.", "Every 20 points earns a bonus coin. Spend coins on balls, trails and worlds.", "The top-left button pauses. A short countdown follows when you resume.", "Shield saves you from one hit. Magnet pulls crystals. Clock slows time.") else arrayOf(
         "توپ خودکار به چپ و راست می‌رود. با لمس صفحه، جهت حرکتش برعکس می‌شود.",
         "از شکاف بین موانع نئونی عبور کن؛ برخورد با مانع یعنی پایان بازی. هرچه امتیاز بالاتر برود، سرعت بیشتر می‌شود.",
-        "هر کریستال ۵ امتیاز و ۳ سکه می‌دهد.",
+        "هر کریستال ۵ امتیاز و ۳ سکه می‌دهد. کریستال‌ها را پشت‌سرهم بگیر تا امتیازشان تا ۴ برابر شود.",
         "در پایان هر بازی، به‌ازای هر ۲۰ امتیاز یک سکه جایزه می‌گیری. با سکه‌ها در فروشگاه، ظاهر توپ، رد حرکت و محیط بازی را می‌خری.",
         "دکمه بالا سمت چپ بازی را متوقف می‌کند. پس از ادامه دادن، یک شمارش معکوس کوتاه نمایش داده می‌شود.",
         "سپر یک برخورد را خنثی می‌کند. آهنربا کریستال‌ها را می‌کشد. ساعت زمان را کند می‌کند.")

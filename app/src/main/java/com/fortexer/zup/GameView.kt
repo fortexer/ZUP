@@ -13,9 +13,11 @@ import android.os.Build
 import android.os.VibrationEffect
 import android.os.Vibrator
 import android.view.MotionEvent
+import android.view.VelocityTracker
 import android.view.View
 import kotlin.math.abs
 import kotlin.math.cos
+import kotlin.math.exp
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.sin
@@ -177,6 +179,11 @@ class GameView(context: Context) : View(context) {
     private var downY = 0f
     private var lastY = 0f
     private var dragging = false
+    private var fling = 0f
+    private var tracker: VelocityTracker? = null
+    private var combo = 0
+    private var comboTime = 0f
+    private var level = 0
 
     private val rows = ArrayList<Row>()
     private val crystals = ArrayList<Crystal>()
@@ -284,6 +291,9 @@ class GameView(context: Context) : View(context) {
     }
 
     fun release() {
+        abandonRun()
+        tracker?.recycle()
+        tracker = null
         audio.release()
     }
 
@@ -308,6 +318,7 @@ class GameView(context: Context) : View(context) {
         screenTime = 0f
         pressedId = 0
         dragging = false
+        fling = 0f
         if (s == Screen.SHOP || s == Screen.GUIDE) scrollY = 0f
     }
 
@@ -329,6 +340,9 @@ class GameView(context: Context) : View(context) {
         lastCount = 1
         lastWasDouble = false
         rowCounter = 0
+        combo = 0
+        comboTime = 0f
+        level = 0
         spawnTimer = 0.4f
     }
 
@@ -448,6 +462,10 @@ class GameView(context: Context) : View(context) {
     override fun onTouchEvent(e: MotionEvent): Boolean {
         when (e.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
+                val wasFlinging = abs(fling) > 8f * u
+                fling = 0f
+                tracker?.recycle()
+                tracker = VelocityTracker.obtain().also { it.addMovement(e) }
                 downY = e.y
                 lastY = e.y
                 dragging = false
@@ -460,13 +478,14 @@ class GameView(context: Context) : View(context) {
                     }
                     pressedId = 0
                 } else {
-                    pressedId = hitTest(e.x, e.y)
+                    pressedId = if (wasFlinging && e.y >= listTopPx) 0 else hitTest(e.x, e.y)
                 }
             }
             MotionEvent.ACTION_POINTER_DOWN -> {
                 if (screen == Screen.PLAYING && countdown <= 0f) flipBall()
             }
             MotionEvent.ACTION_MOVE -> {
+                tracker?.addMovement(e)
                 if (screen == Screen.SHOP || screen == Screen.GUIDE) {
                     if (!dragging && abs(e.y - downY) > 1.8f * u) {
                         dragging = true
@@ -479,6 +498,11 @@ class GameView(context: Context) : View(context) {
                 }
             }
             MotionEvent.ACTION_UP -> {
+                if (dragging) tracker?.let {
+                    it.addMovement(e)
+                    it.computeCurrentVelocity(1000, 500f * u)
+                    fling = -it.yVelocity
+                }
                 if (!dragging && pressedId != 0 && screenTime > 0.25f && hitTest(e.x, e.y) == pressedId) {
                     onButton(pressedId)
                 }
@@ -525,9 +549,9 @@ class GameView(context: Context) : View(context) {
                 B_PAUSE -> pauseGame()
                 B_RESUME -> resumeGame()
                 B_HOME -> goHome()
-                B_TAB_SKINS -> { shopTab = 0; scrollY = 0f }
-                B_TAB_TRAILS -> { shopTab = 1; scrollY = 0f }
-                B_TAB_THEMES -> { shopTab = 2; scrollY = 0f }
+                B_TAB_SKINS -> { shopTab = 0; scrollY = 0f; fling = 0f }
+                B_TAB_TRAILS -> { shopTab = 1; scrollY = 0f; fling = 0f }
+                B_TAB_THEMES -> { shopTab = 2; scrollY = 0f; fling = 0f }
                 B_SOUND -> {
                     store.setSound(!store.sound)
                     audio.soundOn = store.sound
@@ -635,6 +659,11 @@ class GameView(context: Context) : View(context) {
         if (confirmReset) confirmTime += dt
         if (toastTime > 0f) toastTime -= dt
         tickEffects(dt)
+        if (fling != 0f && !dragging) {
+            scrollY = (scrollY + fling * dt).coerceIn(0f, maxScroll)
+            fling *= exp(-2.8f * dt)
+            if (abs(fling) < 3f * u || scrollY <= 0f || scrollY >= maxScroll) fling = 0f
+        }
         if (screen == Screen.PLAYING && countdown > 0f) {
             countdown -= dt
             return
@@ -695,6 +724,12 @@ class GameView(context: Context) : View(context) {
             spawnTimer += spacingT
         }
         if (playing) playTime += dt
+        comboTime = max(0f, comboTime - realDt)
+        if (playing && score / 50 > level) {
+            level = score / 50
+            texts.add(FloatText(w / 2f, h * 0.4f, Fa.level(level + 1)))
+            audio.play("start")
+        }
 
         for (r in rows) {
             r.y += fall * dt
@@ -777,7 +812,10 @@ class GameView(context: Context) : View(context) {
                 val dy = c.y - ballY
                 if (dx * dx + dy * dy < reach * reach) {
                     iter.remove()
-                    score += 5
+                    combo = if (comboTime > 0f) min(4, combo + 1) else 1
+                    comboTime = 3.5f
+                    score += 5 * combo
+                    if (combo > 1) texts.add(FloatText(c.x, c.y - 4f * ballR, Fa.combo(combo)))
                     crystalCount++
                     runCoins += 3
                     store.addCoins(3)
@@ -1381,48 +1419,63 @@ class GameView(context: Context) : View(context) {
         c.drawRect(0f, 0f, w, h, fill)
     }
 
+    private fun dockTile(c: Canvas, id: Int, l: Float, t: Float, size: Float, icon: Int, name: String, accent: Int) {
+        registerBtn(id, l, t, l + size, t + size)
+        c.save()
+        if (pressedId == id) c.scale(0.93f, 0.93f, l + size / 2f, t + size / 2f)
+        drawCard(c, l, t, l + size, t + size, accent, 0.65f)
+        Icons.draw(c, icon, l + size / 2f, t + size * 0.38f, size * 0.38f, withAlpha(accent, 1f))
+        label(c, name, l + size / 2f, t + size * 0.82f, 3.4f * ui, withAlpha(white, 0.95f), maxW = size - 2f * ui)
+        c.restore()
+    }
+
     private fun drawMenu(c: Canvas) {
         val top = topY()
+        val mid = w / 2f
         ga = stag(0)
         drawCoinChip(c, w - 5f * ui, top, 9f * ui, store.coins, "")
-        uiButton(c, B_DAILY, 5f * ui, top, 38f * ui, top + 9f * ui, 0, Fa.DAILY, Icons.STAR, store.dailyReady())
-        val ty = h * 0.20f + sin(clock * 2f) * 1.0f * ui + (1f - ga) * 6f * ui
-        val hero = 30f * ui
-        label(c, Fa.TITLE, w / 2f, ty + 1.2f * ui, hero * 1.04f, withAlpha(violet, 0.28f), maxW = 80f * ui)
-        label(c, Fa.TITLE, w / 2f - 0.9f * ui, ty, hero, withAlpha(cyan, 0.85f), maxW = 80f * ui)
-        label(c, Fa.TITLE, w / 2f + 0.9f * ui, ty, hero, withAlpha(magenta, 0.85f), maxW = 80f * ui)
-        label(c, Fa.TITLE, w / 2f, ty, hero, withAlpha(white, 1f), maxW = 80f * ui)
-        if (!Fa.en) label(c, "ZUP", w / 2f, ty + 12.5f * ui, 7f * ui, withAlpha(softViolet, 0.9f), spacing = 0.6f)
-        Cosmetics.drawPreview(c, store.skin, store.trail, w / 2f, ty + 19f * ui, 22f * ui, 2.6f * ui, clock, store.fxHigh)
+        uiButton(c, B_EXIT, 5f * ui, top, 14f * ui, top + 9f * ui, 2, null, Icons.EXIT)
+        uiButton(c, B_DAILY, 17f * ui, top, 46f * ui, top + 9f * ui, 0, Fa.DAILY, Icons.STAR, store.dailyReady())
+
+        val ty = h * 0.20f + sin(clock * 2f) * 0.8f * ui
+        label(c, Fa.TITLE, mid - 0.8f * ui, ty, 25f * ui, withAlpha(cyan, 0.85f), maxW = 80f * ui)
+        label(c, Fa.TITLE, mid + 0.8f * ui, ty, 25f * ui, withAlpha(magenta, 0.85f), maxW = 80f * ui)
+        label(c, Fa.TITLE, mid, ty, 25f * ui, withAlpha(white, 1f), maxW = 80f * ui)
+
+        // showcase: equipped ball inside two turning rings, tap to open the shop
         ga = stag(1)
-        val tagLines = wrapLines(Fa.TAGLINE, 3.8f * ui, 84f * ui)
-        for ((i, ln) in tagLines.withIndex()) {
-            label(c, ln, w / 2f, ty + 27f * ui + i * 5.2f * ui, 3.8f * ui, withAlpha(white, 0.75f), bold = false, maxW = 88f * ui)
+        val cy = h * 0.38f
+        val glow = Cosmetics.glowColor(store.skin)
+        fill.color = withAlpha(glow, 0.08f)
+        c.drawCircle(mid, cy, 18f * ui, fill)
+        for (k in 0 until 2) {
+            val rr = (16f - k * 3f) * ui
+            rect.set(mid - rr, cy - rr, mid + rr, cy + rr)
+            stroke.strokeWidth = 0.7f * ui
+            stroke.color = withAlpha(if (k == 0) cyan else magenta, 0.8f)
+            val spin = clock * (if (k == 0) 50f else -70f)
+            c.drawArc(rect, spin, 110f, false, stroke)
+            c.drawArc(rect, spin + 180f, 110f, false, stroke)
         }
+        Cosmetics.drawPreview(c, store.skin, store.trail, mid, cy, 6f * ui, 4.8f * ui, clock, store.fxHigh)
+        registerBtn(B_SHOP, mid - 18f * ui, cy - 18f * ui, mid + 18f * ui, cy + 18f * ui)
 
         ga = stag(2)
-        val cardT = ty + 38f * ui + (1f - ga) * 5f * ui
-        drawCard(c, w / 2f - 32f * ui, cardT, w / 2f + 32f * ui, cardT + 12f * ui, gold, 0.35f)
-        Icons.draw(c, Icons.TROPHY, w / 2f + 25f * ui, cardT + 6f * ui, 6f * ui, withAlpha(gold, 1f))
-        label(c, Fa.BEST_SCORE, w / 2f + 18f * ui, cardT + 7.4f * ui, 3.9f * ui, withAlpha(white, 0.7f), align = Paint.Align.RIGHT, maxW = 30f * ui)
-        label(c, "${store.best}", w / 2f - 29f * ui, cardT + 8.2f * ui, 7f * ui, withAlpha(white, 1f), align = Paint.Align.LEFT)
+        val pt = h * 0.55f
+        uiButton(c, B_PLAY, mid - 34f * ui, pt, mid + 34f * ui, pt + 17f * ui, 0, Fa.PLAY, Icons.PLAY)
 
         ga = stag(3)
-        val pt = ty + 54f * ui + (1f - ga) * 5f * ui
-        uiButton(c, B_PLAY, w / 2f - 33f * ui, pt, w / 2f + 33f * ui, pt + 15f * ui, 0, Fa.PLAY, Icons.PLAY)
+        label(c, "${Fa.BEST_SCORE}: ${store.best}", mid, pt + 27f * ui, 4.6f * ui, withAlpha(gold, 1f), maxW = 80f * ui)
 
-        // Two columns, right-to-left: the first item of each pair sits on the right.
         ga = stag(4)
-        val r1 = ty + 73f * ui + (1f - ga) * 5f * ui
-        uiButton(c, B_SHOP, w / 2f + 2f * ui, r1, w / 2f + 33f * ui, r1 + 12f * ui, 1, Fa.SHOP, Icons.SHOP)
-        uiButton(c, B_SETTINGS, w / 2f - 33f * ui, r1, w / 2f - 2f * ui, r1 + 12f * ui, 1, Fa.SETTINGS, Icons.SETTINGS)
-        ga = stag(5)
-        val r2 = ty + 88f * ui + (1f - ga) * 5f * ui
-        uiButton(c, B_GUIDE, w / 2f + 2f * ui, r2, w / 2f + 33f * ui, r2 + 12f * ui, 1, Fa.MENU_GUIDE, Icons.HELP)
-        uiButton(c, B_RECORDS, w / 2f - 33f * ui, r2, w / 2f - 2f * ui, r2 + 12f * ui, 1, Fa.MENU_RECORDS, Icons.TROPHY)
-        ga = stag(6)
-        val r3 = ty + 103f * ui + (1f - ga) * 5f * ui
-        uiButton(c, B_EXIT, w / 2f - 33f * ui, r3, w / 2f + 33f * ui, r3 + 12f * ui, 2, Fa.EXIT, Icons.EXIT)
+        val size = 20f * ui
+        val gap = 2.6f * ui
+        val x0 = mid - (4f * size + 3f * gap) / 2f
+        val dy = h - size - 7f * ui + (1f - ga) * 6f * ui
+        dockTile(c, B_SHOP, x0 + 3f * (size + gap), dy, size, Icons.SHOP, Fa.SHOP, gold)
+        dockTile(c, B_RECORDS, x0 + 2f * (size + gap), dy, size, Icons.TROPHY, Fa.MENU_RECORDS, magenta)
+        dockTile(c, B_GUIDE, x0 + size + gap, dy, size, Icons.HELP, Fa.MENU_GUIDE, violet)
+        dockTile(c, B_SETTINGS, x0, dy, size, Icons.SETTINGS, Fa.SETTINGS, cyan)
         ga = 1f
     }
 
@@ -1785,7 +1838,7 @@ class GameView(context: Context) : View(context) {
             txt = prep(toastText, ts, true, 0f)
             tw = textPaint.measureText(txt)
         }
-        val cy = h - 14f * ui
+        val cy = if (screen == Screen.MENU) h - 35f * ui else h - 14f * ui
         rect.set(w / 2f - tw / 2f - 5f * ui, cy - 5f * ui, w / 2f + tw / 2f + 5f * ui, cy + 5f * ui)
         fill.color = withAlpha(0xFF0B0720.toInt(), 0.95f * a)
         c.drawRoundRect(rect, 5f * ui, 5f * ui, fill)
